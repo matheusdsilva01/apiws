@@ -1,25 +1,55 @@
-## ApiWS
+# apiws
 
-Este é uma simples API WebSocket, construído com GoLang e sem banco de dados, que permite que clientes se conectem em uma sala e enviem mensagens uns aos outros.
+Backend em Go para criar salas temporárias e retransmitir mensagens entre clientes por WebSocket. O frontend que consome este serviço é o [Super Jogo da Velha](https://github.com/matheusdsilva01/super-tic-tac-toe).
 
-Para rodar o projeto, siga os passos abaixo:
-- Você precisa ter o Go instalado na sua máquina. Instale aqui: https://golang.org/
-- Então instale as dependências executando o comando abaixo na raiz do projeto:
+## Como funciona
+
+- `POST /create-room` gera um identificador aleatório e registra a sala.
+- Os jogadores conectam em `/ws?id=<room-id>`. Cada sala aceita até dois clientes.
+- Mensagens recebidas de um cliente são encaminhadas como texto ao outro cliente conectado. O serviço atua como retransmissor: não interpreta as regras da partida nem mantém uma cópia do tabuleiro.
+- A lista de salas fica na variável global `rooms`, um `map[string]Room` em memória. Cada `Room` contém seu nome, as conexões WebSocket e o horário de expiração. Não há banco de dados nem persistência em disco.
+- Salas sem clientes expiram oito minutos após a criação; uma rotina verifica a expiração a cada 30 segundos. Salas com clientes conectados não são removidas pelo TTL.
+- Quando uma conexão termina, o servidor fecha as demais conexões daquela sala e remove a sala do mapa. Se o processo reiniciar, todas as salas existentes são perdidas.
+
+Como o mapa existe apenas na memória de uma instância, os dados não são compartilhados entre múltiplas instâncias do serviço.
+
+## Requisitos e execução local
+
+É necessário Go na versão indicada em `go.mod` ou compatível.
+
 ```bash
-    go get .
+go run .
 ```
 
-- Finalmente, execute o servidor com:
+Por padrão, o servidor escuta na porta `8080`.
+
+## Configuração
+
+- `PORT`: porta HTTP/WebSocket. O padrão é `8080`.
+- `ALLOWED_ORIGINS`: origens permitidas, separadas por vírgula. Sem essa variável, o servidor aceita qualquer origem (`*`).
+
+Exemplo:
+
 ```bash
-    go run .
+PORT=8080 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001 go run .
 ```
 
-### Criar sala
+## Endpoints
 
-Envie uma requisição `POST /create-room`. O servidor registra uma sala e responde com status `201 Created` e o ID:
+### `POST /create-room`
+
+Cria uma sala e responde com status `201 Created` e um ID hexadecimal aleatório:
 
 ```json
 {"id":"<room-id>"}
 ```
 
-Use esse ID para conectar ao WebSocket em `/ws?id=<room-id>`. Salas sem clientes expiram após 8 minutos; salas com clientes conectados não são removidas pelo TTL. A limpeza em memória roda a cada 30 segundos. O estado das salas é mantido somente na memória do processo.
+O ID contém 32 caracteres hexadecimais.
+
+### `GET /ws?id=<room-id>`
+
+Atualiza a conexão HTTP para WebSocket. O ID deve corresponder a uma sala existente e não expirada. Uma terceira conexão é recusada. Mensagens de texto recebidas são repassadas ao outro cliente da sala.
+
+### `GET /`
+
+Retorna uma resposta JSON simples, `{"Hello":"World"}`.
